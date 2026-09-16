@@ -11,6 +11,10 @@ on:
         default: "3.13"
         required: false
         type: string
+      node-version:
+        default: "26"
+        required: false
+        type: string
       cache:
         default: null
         required: false
@@ -62,6 +66,9 @@ jobs:
         with:
           python-version: ${{ inputs.python-version }}
           cache: ${{ inputs.cache }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ inputs.node-version }}
       - name: Install apt packages
         if: inputs.apt-packages != ''
         run: sudo apt-get update && sudo apt-get -y --allow-downgrades install ${{ inputs.apt-packages }}
