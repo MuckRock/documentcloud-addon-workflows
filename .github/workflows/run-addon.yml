@@ -8,7 +8,11 @@ on:
         required: false
         type: number
       python-version:
-        default: "3.10"
+        default: "3.13"
+        required: false
+        type: string
+      cache:
+        default: null
         required: false
         type: string
       git-commit:
@@ -27,6 +31,10 @@ on:
         default: false
         required: false
         type: boolean
+      runs-on:
+        default: "ubuntu-latest"
+        required: false
+        type: string
     secrets:
       dc_username:
         required: false
@@ -36,25 +44,36 @@ on:
         required: false
       key:
        required: false
+      wg_config:
+       required: false
 
 jobs:
   Run-Add-On:
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runs-on }}
     timeout-minutes: ${{ inputs.timeout }}
+    env:
+      wg_config: ${{ secrets.wg_config }}
     steps:
       - name: ${{ github.event.client_payload.id }}
         run: echo run identifier ${{ github.event.client_payload.id }}
-      - uses: actions/checkout@v3
-      - uses: actions/setup-python@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        if: ${{ inputs.runs-on == 'ubuntu-latest' }}
         with:
           python-version: ${{ inputs.python-version }}
+          cache: ${{ inputs.cache }}
       - name: Install apt packages
         if: inputs.apt-packages != ''
-        run: sudo apt-get update && sudo apt-get -y install ${{ inputs.apt-packages }}
+        run: sudo apt-get update && sudo apt-get -y --allow-downgrades install ${{ inputs.apt-packages }}
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+      - name: Connect to WireGuard VPN
+        if: ${{ env.wg_config != '' }}
+        uses: MuckRock/easy-wireguard-action@v1
+        with:
+          WG_CONFIG_FILE: ${{ env.wg_config }}
       - name: Mask Inputs
         if: inputs.mask-inputs
         run: |
@@ -66,13 +85,15 @@ jobs:
             fi
           done <<< $SECRET
       - name: Cache restore for soft timeout runs
-        uses: actions/cache/restore@v3
+        uses: actions/cache/restore@v6
         if: ${{ github.event.client_payload.payload.data._restore_key != null }}
         with:
           path: cache
           key: ${{ github.event.client_payload.payload.data._restore_key }}
       - name: Run add-on
-        run: python main.py '${{ toJSON(github.event.client_payload) }}'
+        run: |
+          PAYLOAD=$(jq -r ".client_payload" $GITHUB_EVENT_PATH)
+          python main.py "$PAYLOAD"
         env:
           DC_USERNAME: ${{ secrets.dc_username }}
           DC_PASSWORD: ${{ secrets.dc_password }}
@@ -88,7 +109,7 @@ jobs:
           git commit -m "Latest data: ${timestamp}" || exit 0
           git push
       - name: Cache save for soft timeout runs
-        uses: actions/cache/save@v3
+        uses: actions/cache/save@v6
         with:
           path: cache
           key: ${{ github.event.client_payload.id }}
